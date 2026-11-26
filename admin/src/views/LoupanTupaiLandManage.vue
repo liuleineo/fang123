@@ -149,7 +149,7 @@
     <!-- 通过 resourceId 获取地块 -->
     <t-dialog v-model:visible="resourceVisible" header="通过 resourceId 获取地块" width="500px" :footer="false" :close-on-overlay-click="false">
       <div class="space-y-4">
-        <t-alert theme="info" message="输入 resourceId（每行一个），系统将从浙江自然资源交易平台拉取地块信息并录入数据库。" />
+        <t-alert theme="info" message="输入 resourceId（每行一个），系统将从浙江自然资源交易平台拉取地块信息并录入数据库；每个新增地块会自动生成同名待售楼盘。" />
         <t-textarea v-model="resourceIdsText" placeholder="2062410551727882240&#10;2059919502480637952" :autosize="{minRows:4,maxRows:10}" />
         <div class="flex justify-between items-center text-xs text-[var(--color-text-tertiary)]">
           <span>共 {{ resourceIdsText.split('\n').filter(l=>l.trim()).length }} 个，预计耗时 {{ resourceIdsText.split('\n').filter(l=>l.trim()).length }} 秒</span>
@@ -251,7 +251,17 @@ function openCreate(){isEdit.value=false;editId.value=null;tupaiFiles.value=[];t
 function openEdit(row){isEdit.value=true;editId.value=row.id;tupaiFiles.value=[];tupaiPasteFiles.value=[];Object.assign(form,row);drawer.value=true}
 async function save(){
   saving.value=true
-  try{if(isEdit.value){await request.put(`/admin/tupai-lands/${editId.value}`,form);MessagePlugin.success('已更新')}else{await request.post('/admin/tupai-lands',form);MessagePlugin.success('已创建')}drawer.value=false;fetchData()}catch(e){}finally{saving.value=false}
+  try{
+    if(isEdit.value){
+      await request.put(`/admin/tupai-lands/${editId.value}`,form)
+      MessagePlugin.success('已更新')
+    }else{
+      const res = await request.post('/admin/tupai-lands',form)
+      MessagePlugin.success(res?.loupanId ? '已创建，并自动生成同名待售楼盘' : '已创建')
+    }
+    drawer.value=false
+    fetchData()
+  }catch(e){}finally{saving.value=false}
 }
 async function del(id){await request.delete(`/admin/tupai-lands/${id}`);MessagePlugin.success('已删除');fetchData()}
 
