@@ -718,4 +718,40 @@ CREATE TABLE IF NOT EXISTS `visit_stat_daily` (
     KEY `idx_date` (`stat_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='访问统计日报';
 
+-- 小区3D场景表：关联楼盘，存储平面图底图与场景元信息
+CREATE TABLE IF NOT EXISTS `loupan_3d` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '3D场景ID',
+  `loupan_id` bigint DEFAULT NULL COMMENT '楼盘ID',
+  `floor_plan_image` varchar(500) DEFAULT NULL COMMENT '小区平面图URL（识别底图）',
+  `floor_plan_width` int DEFAULT NULL COMMENT '平面图宽度px',
+  `floor_plan_height` int DEFAULT NULL COMMENT '平面图高度px',
+  `scale` decimal(10,4) DEFAULT NULL COMMENT '比例尺：每像素对应实际米数',
+  `deleted` tinyint NOT NULL DEFAULT 0 COMMENT '是否删除：0正常 1已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_loupan_id` (`loupan_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='小区3D场景表';
+
+-- 小区3D楼栋表：每栋楼的位置/轮廓/层数/单元/每层户数
+CREATE TABLE IF NOT EXISTS `loupan_3d_building` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '楼栋ID',
+  `loupan_3d_id` bigint NOT NULL COMMENT '3D场景ID',
+  `loupan_id` bigint DEFAULT NULL COMMENT '楼盘ID',
+  `building_no` varchar(20) DEFAULT NULL COMMENT '楼栋号（关联一房一价 building_no）',
+  `building_name` varchar(50) DEFAULT NULL COMMENT '楼栋显示名，如1号楼',
+  `polygon` text COMMENT '底面轮廓多边形JSON：[{x,y}]，归一化坐标0-1相对平面图',
+  `floor_count` int DEFAULT NULL COMMENT '层数',
+  `unit_count` int DEFAULT NULL COMMENT '单元数',
+  `houses_per_floor` int DEFAULT NULL COMMENT '每层户数（整层）',
+  `floor_height` decimal(6,2) DEFAULT 3.00 COMMENT '层高m',
+  `sort` int DEFAULT 0 COMMENT '排序',
+  `deleted` tinyint NOT NULL DEFAULT 0 COMMENT '是否删除：0正常 1已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_loupan_3d_id` (`loupan_3d_id`),
+  KEY `idx_loupan_id` (`loupan_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='小区3D楼栋表';
+
 

@@ -121,6 +121,12 @@ const routes = [
         meta: { title: '一房一价' }
       },
       {
+        path: 'loupan/:id/3d',
+        name: 'Loupan3d',
+        component: () => import('@/views/Loupan3d.vue'),
+        meta: { title: '3D 沙盘' }
+      },
+      {
         path: 'loupan/:id/dynamic',
         name: 'LoupanDynamic',
         component: () => import('@/views/LoupanSubPage.vue'),

@@ -100,6 +100,12 @@ const routes = [
         meta: { title: '楼盘管理' }
       },
       {
+        path: 'loupan3d',
+        name: 'Loupan3dManage',
+        component: () => import('@/views/Loupan3dManage.vue'),
+        meta: { title: '3D 楼盘' }
+      },
+      {
         path: 'tupai-lands',
         name: 'TupaiLandManage',
         component: () => import('@/views/LoupanTupaiLandManage.vue'),

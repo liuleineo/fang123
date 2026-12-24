@@ -18,6 +18,7 @@ import com.fang123.dto.AiParsePresaleResult.PresaleFields;
 import com.fang123.dto.AiParseYfyjResult;
 import com.fang123.dto.AiParseYfyjResult.YfyjFields;
 import com.fang123.dto.AiParseRealDealResult;
+import com.fang123.dto.AiParseLoupan3dResult;
 import com.tencentcloudapi.common.Credential;
 import com.tencentcloudapi.common.exception.TencentCloudSDKException;
 import com.tencentcloudapi.common.profile.ClientProfile;
@@ -39,6 +40,9 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 
 @Slf4j
 @Service
@@ -887,6 +891,158 @@ public class AiParseService {
         content = content == null ? "" : content.trim();
         if (content.startsWith("```")) content = content.replaceAll("```(?:json|text)?", "").replace("```", "").trim();
         return content;
+    }
+
+    // ============ 3D 楼盘：AI 视觉识别小区平面图 ============
+
+    private static final String LOUPAN3D_PARSE_PROMPT = """
+            你是一个小区总平面图识别助手。请从这张小区总平面图中识别每一栋住宅楼的位置、轮廓和层数，用于生成3D小区模型。
+
+            返回严格JSON：
+            {
+              "buildings": [
+                {
+                  "buildingNo": "楼栋编号，只返回数字字符串，如图上标注的1、2、3",
+                  "buildingName": "楼栋显示名，如1号楼",
+                  "polygon": [{"x":0.12,"y":0.35}, {"x":0.20,"y":0.35}, {"x":0.20,"y":0.45}, {"x":0.12,"y":0.45}],
+                  "floorCount": 18,
+                  "unitCount": 1,
+                  "housesPerFloor": 4
+                }
+              ]
+            }
+
+            规则：
+            1. 只返回JSON，不要任何其他文字或代码块标记
+            2. polygon 是楼栋底面轮廓多边形的顶点（3到8个点），坐标归一化到0-1：x=顶点横坐标/图片宽度，y=顶点纵坐标/图片高度；按顺时针或逆时针顺序闭合
+            3. 每一栋楼单独输出一条，全部识别，不要遗漏
+            4. floorCount 为层数，图上标注了就用标注值，否则用常见值18
+            5. unitCount 为单元数，housesPerFloor 为整层户数（如常见两梯四户=4），图上无法判断时用合理默认值
+            6. 只识别楼栋本体，忽略道路、绿化、车位、文字标注、指北针、图例、围墙等
+            7. 无法确定的字段设为null
+            """;
+
+    /** 上传小区平面图 → 视觉大模型识别楼栋（底图保留到 COS 用于校对） */
+    public AiParseLoupan3dResult parseLoupan3d(MultipartFile file) {
+        if (file == null || file.isEmpty()) throw new IllegalArgumentException("请上传小区平面图");
+        byte[] imageBytes;
+        try {
+            imageBytes = file.getBytes();
+        } catch (Exception e) {
+            throw new RuntimeException("读取图片失败: " + e.getMessage());
+        }
+        String imageBase64 = Base64.getEncoder().encodeToString(imageBytes);
+
+        String floorPlanImage;
+        try {
+            floorPlanImage = cosService.uploadFile(file, "ai-loupan3d");
+        } catch (Exception e) {
+            log.error("AI loupan3d: COS upload failed", e);
+            throw new RuntimeException("平面图上传失败: " + e.getMessage());
+        }
+
+        List<AiParseLoupan3dResult.Building> buildings;
+        try {
+            String resp = callTokenHubVision(LOUPAN3D_PARSE_PROMPT, imageBase64, mimeType(file));
+            @SuppressWarnings("unchecked")
+            Map<String, Object> respMap = objectMapper.readValue(resp, Map.class);
+            Object raw = respMap.get("buildings");
+            if (!(raw instanceof List<?> rows)) raw = List.of();
+            for (Object o : (List<?>) raw) {
+                if (o instanceof Map<?, ?> bm) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> b = (Map<String, Object>) bm;
+                    b.put("floorCount", toInteger(b.get("floorCount")));
+                    b.put("unitCount", toInteger(b.get("unitCount")));
+                    b.put("housesPerFloor", toInteger(b.get("housesPerFloor")));
+                    if (b.get("polygon") instanceof List<?> pts) {
+                        for (Object p : pts) {
+                            if (p instanceof Map<?, ?> pm) {
+                                @SuppressWarnings("unchecked")
+                                Map<String, Object> pm2 = (Map<String, Object>) pm;
+                                pm2.put("x", clamp01(toDecimal(pm2.get("x"))));
+                                pm2.put("y", clamp01(toDecimal(pm2.get("y"))));
+                            }
+                        }
+                    }
+                }
+            }
+            buildings = objectMapper.convertValue(raw,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, AiParseLoupan3dResult.Building.class));
+        } catch (Exception e) {
+            log.error("AI loupan3d: vision parse failed", e);
+            throw new RuntimeException("AI识别失败: " + e.getMessage());
+        }
+
+        AiParseLoupan3dResult result = new AiParseLoupan3dResult();
+        result.setFloorPlanImage(floorPlanImage);
+        result.setBuildings(buildings);
+        // 读取图片宽高，供前端底图对齐与坐标换算
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(imageBytes));
+            if (img != null) {
+                result.setImageWidth(img.getWidth());
+                result.setImageHeight(img.getHeight());
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    /** 调用 TokenHub 视觉模型（OpenAI 兼容 image_url 格式），返回清理后的 content */
+    private String callTokenHubVision(String prompt, String imageBase64, String mime) throws JsonProcessingException {
+        String url = tokenHubProperties.getBaseUrl() + "/chat/completions";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Authorization", "Bearer " + tokenHubProperties.getApiKey());
+
+        String model = tokenHubProperties.getVisionModel() != null && !tokenHubProperties.getVisionModel().isBlank()
+                ? tokenHubProperties.getVisionModel() : tokenHubProperties.getModel();
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("stream", false);
+        body.put("temperature", 0.1);
+
+        List<Map<String, Object>> content = new ArrayList<>();
+        content.add(Map.of("type", "text", "text", prompt));
+        content.add(Map.of("type", "image_url", "image_url", Map.of("url", "data:" + mime + ";base64," + imageBase64)));
+
+        body.put("messages", List.of(
+                Map.of("role", "system", "content", "你是小区平面图识别助手，请严格按照JSON格式返回提取结果。"),
+                Map.of("role", "user", "content", content)
+        ));
+
+        ResponseEntity<Map> response = restTemplate.postForEntity(url, new HttpEntity<>(body, headers), Map.class);
+        @SuppressWarnings("unchecked")
+        String contentStr = (String) ((Map<String, Object>) ((List<Map<String, Object>>) response.getBody().get("choices")).get(0).get("message")).get("content");
+        contentStr = contentStr.trim();
+        if (contentStr.startsWith("```json")) contentStr = contentStr.substring(7);
+        if (contentStr.startsWith("```")) contentStr = contentStr.substring(3);
+        if (contentStr.endsWith("```")) contentStr = contentStr.substring(0, contentStr.length() - 3);
+        return contentStr.trim();
+    }
+
+    /** 推断图片 MIME 类型（默认 jpeg） */
+    private String mimeType(MultipartFile file) {
+        String name = file.getOriginalFilename();
+        if (name != null) {
+            String l = name.toLowerCase();
+            if (l.endsWith(".png")) return "image/png";
+            if (l.endsWith(".gif")) return "image/gif";
+            if (l.endsWith(".webp")) return "image/webp";
+            if (l.endsWith(".bmp")) return "image/bmp";
+        }
+        return "image/jpeg";
+    }
+
+    /** 将数值钳制到 0-1（归一化坐标） */
+    private BigDecimal clamp01(BigDecimal v) {
+        if (v == null) return null;
+        double d = v.doubleValue();
+        if (d < 0) d = 0;
+        if (d > 1) d = 1;
+        return BigDecimal.valueOf(d);
     }
 
     /** 调用 TokenHub，返回清理后的 content */

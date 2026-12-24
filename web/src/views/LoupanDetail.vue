@@ -110,6 +110,12 @@
               <span class="text-xs leading-none sm:text-sm">一房一价</span>
             </span>
           </t-button>
+          <t-button theme="primary" variant="outline" class="!rounded-xl !h-auto !py-2.5" @click="$router.push(`/loupan/${route.params.id}/3d`)">
+            <span class="w-full flex flex-col items-center justify-center gap-0.5 sm:flex-row sm:gap-1.5">
+              <Box class="w-5 h-5 sm:w-4 sm:h-4" />
+              <span class="text-xs leading-none sm:text-sm">3D 沙盘</span>
+            </span>
+          </t-button>
           <t-button theme="primary" variant="outline" class="!rounded-xl !h-auto !py-2.5" @click="$router.push(`/loupan/${route.params.id}/dynamic`)">
             <span class="w-full flex flex-col items-center justify-center gap-0.5 sm:flex-row sm:gap-1.5">
               <Newspaper class="w-5 h-5 sm:w-4 sm:h-4" />
@@ -270,7 +276,7 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
-import { Info, Building2, MapPin, Images, LayoutGrid, BadgeCent, FileText, Newspaper, HandCoins, ChevronRight } from 'lucide-vue-next'
+import { Info, Building2, MapPin, Images, LayoutGrid, BadgeCent, FileText, Newspaper, HandCoins, ChevronRight, Box } from 'lucide-vue-next'
 import request from '@/utils/request'
 import LoupanInfoBlocks from '@/components/LoupanInfoBlocks.vue'
 

@@ -1,0 +1,292 @@
+<template>
+  <div>
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div>
+        <h1 class="text-2xl font-bold">3D 楼盘</h1>
+        <p class="text-sm text-[var(--color-text-tertiary)] mt-1">上传小区平面图，AI 识别楼栋并校对后生成 3D 小区</p>
+      </div>
+      <div class="flex gap-2 items-center">
+        <t-select v-model="loupanId" filterable clearable :options="loupanOpts" placeholder="选择关联楼盘" class="w-[240px]" @change="onLoupanChange" />
+        <t-button theme="warning" variant="outline" @click="triggerUpload"><Sparkles class="w-4 h-4 mr-1" />AI 识别平面图</t-button>
+        <t-button theme="primary" :loading="saving" @click="save" :disabled="!loupanId || !floorPlanImage"><Save class="w-4 h-4 mr-1" />保存</t-button>
+      </div>
+    </div>
+
+    <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="onFileChange" />
+
+    <t-alert v-if="!loupanId" theme="info" class="mb-4" message="请先在右上角选择要配置 3D 场景的楼盘。" />
+
+    <div v-else class="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
+      <!-- 左：平面图 + 楼栋叠加 -->
+      <div class="bg-white rounded-xl border border-gray-100 overflow-hidden">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-gray-50">
+          <span class="text-sm font-semibold">平面图校对</span>
+          <div class="flex gap-2">
+            <t-button size="small" variant="outline" @click="addBuilding"><Plus class="w-4 h-4 mr-1" />加楼栋</t-button>
+            <t-button size="small" variant="outline" theme="danger" :disabled="selectedIdx===null" @click="deleteBuilding"><Trash2 class="w-4 h-4 mr-1" />删除选中</t-button>
+          </div>
+        </div>
+        <div v-if="floorPlanImage" class="relative bg-gray-50 select-none" style="min-height:320px">
+          <img ref="imgRef" :src="floorPlanImage" class="block w-full" draggable="false" @load="onImgLoad" />
+          <svg ref="svgRef" class="absolute inset-0 w-full h-full" :viewBox="`0 0 ${imgW} ${imgH}`" preserveAspectRatio="none"
+               @mousedown.self="selectNone">
+            <polygon v-for="(b, bi) in buildings" :key="bi"
+              :points="polyPoints(b)" :fill="bi===selectedIdx ? 'rgba(0,82,217,0.25)' : 'rgba(0,82,217,0.12)'"
+              :stroke="bi===selectedIdx ? '#0052D9' : '#618DFF'" stroke-width="1.5"
+              class="cursor-move" @mousedown.prevent.stop="onPolyDown($event, bi)" />
+            <g v-if="selectedIdx!==null">
+              <circle v-for="(p, pi) in buildings[selectedIdx].polygon" :key="pi"
+                :cx="p.x*imgW" :cy="p.y*imgH" r="4" fill="#fff" stroke="#0052D9" stroke-width="2"
+                class="cursor-crosshair" @mousedown.prevent.stop="onVertexDown($event, pi)" />
+            </g>
+          </svg>
+          <div v-if="parsing" class="absolute inset-0 bg-white/60 flex items-center justify-center">
+            <t-loading text="AI 识别中…" />
+          </div>
+        </div>
+        <div v-else class="p-16 text-center text-[var(--color-text-tertiary)]">
+          <Image class="w-12 h-12 mx-auto text-gray-300 mb-3" />
+          <p>尚未上传平面图，点击右上角「AI 识别平面图」上传并自动识别楼栋</p>
+        </div>
+      </div>
+
+      <!-- 右：楼栋列表 + 字段编辑 -->
+      <div class="space-y-4">
+        <div class="bg-white rounded-xl border border-gray-100 overflow-hidden">
+          <div class="px-4 py-3 border-b border-gray-50 text-sm font-semibold">楼栋列表（{{ buildings.length }}）</div>
+          <div class="max-h-64 overflow-y-auto divide-y divide-gray-50">
+            <div v-for="(b, bi) in buildings" :key="bi"
+              :class="['px-4 py-2.5 cursor-pointer text-sm flex items-center justify-between', bi===selectedIdx ? 'bg-[#E8F2FF]' : 'hover:bg-gray-50']"
+              @click="selectedIdx=bi">
+              <span><span class="font-semibold">{{ b.buildingName || (b.buildingNo ? b.buildingNo+'号楼' : '未命名') }}</span>
+                <span class="text-gray-400 ml-2">{{ b.floorCount }}层 · {{ b.unitCount }}单元 · {{ b.housesPerFloor }}户/层</span></span>
+              <span class="text-xs text-gray-400">楼栋号 {{ b.buildingNo || '-' }}</span>
+            </div>
+            <div v-if="!buildings.length" class="px-4 py-8 text-center text-sm text-[var(--color-text-tertiary)]">暂无楼栋</div>
+          </div>
+        </div>
+
+        <div v-if="selectedIdx!==null" class="bg-white rounded-xl border border-gray-100 p-4">
+          <h3 class="text-sm font-semibold mb-3">编辑楼栋</h3>
+          <t-form label-align="top">
+            <div class="grid grid-cols-2 gap-3">
+              <t-form-item label="楼栋号"><t-input v-model="buildings[selectedIdx].buildingNo" /></t-form-item>
+              <t-form-item label="显示名"><t-input v-model="buildings[selectedIdx].buildingName" placeholder="如 1号楼" /></t-form-item>
+              <t-form-item label="层数"><t-input-number v-model="buildings[selectedIdx].floorCount" :min="1" /></t-form-item>
+              <t-form-item label="单元数"><t-input-number v-model="buildings[selectedIdx].unitCount" :min="1" /></t-form-item>
+              <t-form-item label="每层户数"><t-input-number v-model="buildings[selectedIdx].housesPerFloor" :min="1" /></t-form-item>
+              <t-form-item label="层高(m)"><t-input-number v-model="buildings[selectedIdx].floorHeight" :min="2" :decimalPlaces="1" /></t-form-item>
+            </div>
+            <p class="text-xs text-[var(--color-text-tertiary)]">提示：在平面图上拖动楼栋多边形可调整位置，拖动顶点可调整轮廓。</p>
+          </t-form>
+        </div>
+        <div v-else class="bg-white rounded-xl border border-gray-100 p-4 text-sm text-[var(--color-text-tertiary)]">
+          在平面图上点击楼栋，或从左侧列表选择一栋楼进行编辑。
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { Sparkles, Save, Plus, Trash2, Image } from 'lucide-vue-next'
+import request from '@/utils/request'
+
+const loupanId = ref(null)
+const loupanOpts = ref([])
+const fileInput = ref(null)
+const imgRef = ref(null)
+const svgRef = ref(null)
+
+const floorPlanImage = ref('')
+const imgW = ref(1000)
+const imgH = ref(1000)
+const buildings = ref([])
+const selectedIdx = ref(null)
+const parsing = ref(false)
+const saving = ref(false)
+
+async function fetchLoupanOpts() {
+  try {
+    const list = await request.get('/admin/loupans/options', { params: {} })
+    loupanOpts.value = (list || []).map(l => ({ label: `${l.id} · ${l.projectName}${l.district ? '（' + l.district + '）' : ''}`, value: l.id }))
+  } catch {}
+}
+
+function triggerUpload() {
+  if (!loupanId.value) { MessagePlugin.warning('请先选择楼盘'); return }
+  fileInput.value?.click()
+}
+
+async function onFileChange(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  parsing.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await request.post('/admin/loupan3d/ai-parse', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000
+    })
+    if (!res?.buildings?.length) { MessagePlugin.warning('AI 未识别到楼栋，请更换更清晰的平面图'); return }
+    floorPlanImage.value = res.floorPlanImage
+    if (res.imageWidth) { imgW.value = res.imageWidth; imgH.value = res.imageHeight || res.imageWidth }
+    buildings.value = (res.buildings || []).map((b, i) => ({
+      id: null,
+      buildingNo: b.buildingNo || '',
+      buildingName: b.buildingName || (b.buildingNo ? b.buildingNo + '号楼' : ''),
+      polygon: (b.polygon || []).map(p => ({ x: p.x ?? 0, y: p.y ?? 0 })),
+      floorCount: b.floorCount || 18,
+      unitCount: b.unitCount || 1,
+      housesPerFloor: b.housesPerFloor || 4,
+      floorHeight: 3,
+      sort: i
+    }))
+    selectedIdx.value = 0
+    MessagePlugin.success(`识别到 ${buildings.value.length} 栋楼，可拖动校对`)
+  } catch (err) {
+    MessagePlugin.error('AI识别失败：' + (err.response?.data?.msg || err.message))
+  } finally {
+    parsing.value = false
+  }
+}
+
+async function onLoupanChange(val) {
+  buildings.value = []
+  selectedIdx.value = null
+  floorPlanImage.value = ''
+  if (!val) return
+  try {
+    const res = await request.get('/admin/loupan3d', { params: { loupanId: val } })
+    const scene = res?.scene
+    if (!scene) { MessagePlugin.info('该楼盘暂无 3D 场景，请上传平面图识别'); return }
+    floorPlanImage.value = scene.floorPlanImage
+    if (scene.floorPlanWidth) { imgW.value = scene.floorPlanWidth; imgH.value = scene.floorPlanHeight || scene.floorPlanWidth }
+    buildings.value = (res.buildings || []).map(b => ({
+      id: b.id,
+      buildingNo: b.buildingNo || '',
+      buildingName: b.buildingName || '',
+      polygon: (b.polygonData || []).map(p => ({ x: p.x ?? 0, y: p.y ?? 0 })),
+      floorCount: b.floorCount || 18,
+      unitCount: b.unitCount || 1,
+      housesPerFloor: b.housesPerFloor || 4,
+      floorHeight: Number(b.floorHeight || 3),
+      sort: b.sort || 0
+    }))
+    selectedIdx.value = buildings.value.length ? 0 : null
+  } catch (err) {
+    MessagePlugin.error(err.message || '加载失败')
+  }
+}
+
+function onImgLoad() {
+  const img = imgRef.value
+  if (!img) return
+  if (!imgW.value || !imgH.value || imgW.value === 1000) {
+    imgW.value = img.naturalWidth
+    imgH.value = img.naturalHeight
+  }
+}
+
+function polyPoints(b) {
+  return (b.polygon || []).map(p => `${p.x * imgW.value},${p.y * imgH.value}`).join(' ')
+}
+
+function addBuilding() {
+  const b = { id: null, buildingNo: '', buildingName: '', polygon: [{ x: 0.4, y: 0.4 }, { x: 0.5, y: 0.4 }, { x: 0.5, y: 0.5 }, { x: 0.4, y: 0.5 }], floorCount: 18, unitCount: 1, housesPerFloor: 4, floorHeight: 3, sort: buildings.value.length }
+  buildings.value.push(b)
+  selectedIdx.value = buildings.value.length - 1
+}
+
+function deleteBuilding() {
+  if (selectedIdx.value === null) return
+  buildings.value.splice(selectedIdx.value, 1)
+  selectedIdx.value = buildings.value.length ? 0 : null
+}
+
+function selectNone() { selectedIdx.value = null }
+
+function toViewBox(e) {
+  const rect = svgRef.value.getBoundingClientRect()
+  const x = (e.clientX - rect.left) / rect.width * imgW.value
+  const y = (e.clientY - rect.top) / rect.height * imgH.value
+  return { x, y }
+}
+
+// 拖动整栋楼
+function onPolyDown(e, bi) {
+  selectedIdx.value = bi
+  const b = buildings.value[bi]
+  const start = toViewBox(e)
+  const orig = b.polygon.map(p => ({ ...p }))
+  function move(ev) {
+    const cur = toViewBox(ev)
+    const dx = (cur.x - start.x) / imgW.value
+    const dy = (cur.y - start.y) / imgH.value
+    b.polygon.forEach((p, i) => { p.x = clamp01(orig[i].x + dx); p.y = clamp01(orig[i].y + dy) })
+  }
+  function up() {
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
+// 拖动单个顶点
+function onVertexDown(e, pi) {
+  const b = buildings.value[selectedIdx.value]
+  function move(ev) {
+    const cur = toViewBox(ev)
+    b.polygon[pi].x = clamp01(cur.x / imgW.value)
+    b.polygon[pi].y = clamp01(cur.y / imgH.value)
+  }
+  function up() {
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
+function clamp01(v) { return Math.max(0, Math.min(1, v)) }
+
+async function save() {
+  if (!loupanId.value) { MessagePlugin.warning('请选择楼盘'); return }
+  if (!floorPlanImage.value) { MessagePlugin.warning('请先上传平面图'); return }
+  if (!buildings.value.length) { MessagePlugin.warning('请至少保留一栋楼'); return }
+  saving.value = true
+  try {
+    const payload = {
+      loupanId: loupanId.value,
+      floorPlanImage: floorPlanImage.value,
+      floorPlanWidth: imgW.value,
+      floorPlanHeight: imgH.value,
+      scale: null,
+      buildings: buildings.value.map(b => ({
+        id: b.id,
+        buildingNo: b.buildingNo,
+        buildingName: b.buildingName,
+        polygon: b.polygon.map(p => ({ x: p.x, y: p.y })),
+        floorCount: b.floorCount,
+        unitCount: b.unitCount,
+        housesPerFloor: b.housesPerFloor,
+        floorHeight: b.floorHeight,
+        sort: b.sort
+      }))
+    }
+    const r = await request.post('/admin/loupan3d/save', payload)
+    MessagePlugin.success(`保存成功，共 ${r?.buildings ?? 0} 栋楼`)
+  } catch (err) {
+    MessagePlugin.error(err.message || '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(fetchLoupanOpts)
+</script>
