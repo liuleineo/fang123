@@ -172,6 +172,29 @@
 
         <!-- 真实成交（表格） -->
         <template v-else-if="subType === 'real-deal'">
+          <!-- 3D 楼盘成交分布：高亮成交房号，点击显示成交信息 -->
+          <div v-if="!viewerEmpty" class="mb-5 bg-white rounded-xl border border-gray-100 overflow-hidden">
+            <div class="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-gray-50 flex-wrap">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-base font-bold text-[var(--color-text-primary)]">3D 楼盘成交分布</h3>
+                <span class="text-xs text-[var(--color-text-tertiary)]">高亮房号为真实成交房源，点击查看成交信息</span>
+              </div>
+              <span class="flex items-center gap-1 text-xs text-[var(--color-text-secondary)]">
+                <span class="inline-block w-3 h-3 rounded-sm" style="background:#ff5a1f"></span>真实成交
+              </span>
+            </div>
+            <Loupan3dViewer
+              ref="viewerRef"
+              :key="String(route.params.id)"
+              :loupan-id="String(route.params.id)"
+              :deals="realDeals"
+              height="clamp(340px, 56vh, 560px)"
+              hint="拖拽旋转 · 滚轮缩放 · 点击高亮房源查看成交信息"
+              @title="loupanName3d = $event"
+              @empty="viewerEmpty = true"
+              @select="onViewerSelect"
+            />
+          </div>
           <div v-if="realDealLoading" class="text-center py-16"><t-loading /></div>
           <div v-else-if="!realDeals.length" class="text-center py-16 text-[var(--color-text-tertiary)]">暂无真实成交信息</div>
           <div v-else class="overflow-x-auto bg-white rounded-xl border border-gray-100">
@@ -179,6 +202,8 @@
               <thead>
                 <tr class="bg-gray-50 text-left text-[var(--color-text-secondary)]">
                   <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">成交时间</th>
+                  <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">楼栋</th>
+                  <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">单元</th>
                   <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">房号</th>
                   <th class="px-2.5 py-1.5 font-medium whitespace-nowrap text-right">面积(㎡)</th>
                   <th class="px-2.5 py-1.5 font-medium whitespace-nowrap text-right">成交单价</th>
@@ -188,8 +213,12 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="r in realDeals" :key="r.id" class="hover:bg-gray-50">
+                <tr v-for="r in realDeals" :key="r.id" class="hover:bg-gray-50 cursor-pointer transition-colors"
+                    :class="selectedDealId === r.id ? 'bg-orange-50 ring-1 ring-inset ring-orange-300' : ''"
+                    @click="openDealIn3d(r)">
                   <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums">{{ r.dealDate||'-' }}</td>
+                  <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap">{{ r.buildingNo||'-' }}</td>
+                  <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap">{{ r.unitNo||'-' }}</td>
                   <td class="px-2.5 py-1.5 font-medium text-[var(--color-text-primary)] whitespace-nowrap">{{ r.roomNo||'-' }}</td>
                   <td class="px-2.5 py-1.5 text-right text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums">{{ r.houseArea!=null?Number(r.houseArea):'-' }}</td>
                   <td class="px-2.5 py-1.5 text-right text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums">{{ (r.dealPrice!=null&&r.houseArea) ? (Number(r.dealPrice)*10000/Number(r.houseArea)).toFixed(0)+'元/㎡' : '-' }}</td>
@@ -271,6 +300,8 @@
                     <tr class="bg-gray-50 text-left text-[var(--color-text-secondary)]">
                       <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">成交时间</th>
                       <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">小区</th>
+                      <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">楼栋</th>
+                      <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">单元</th>
                       <th class="px-2.5 py-1.5 font-medium whitespace-nowrap">房号</th>
                       <th class="px-2.5 py-1.5 font-medium whitespace-nowrap text-right">面积(㎡)</th>
                       <th v-if="!maskDealPrice" class="px-2.5 py-1.5 font-medium whitespace-nowrap text-right w-[130px]">成交单价</th>
@@ -283,6 +314,8 @@
                     <tr v-for="r in plateDeals" :key="r.id" class="hover:bg-gray-50">
                       <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums">{{ r.dealDate||'-' }}</td>
                       <td class="px-2.5 py-1.5 font-medium text-[var(--color-text-primary)] whitespace-nowrap">{{ r.communityName||'-' }}</td>
+                      <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap">{{ r.buildingNo||'-' }}</td>
+                      <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap">{{ r.unitNo||'-' }}</td>
                       <td class="px-2.5 py-1.5 text-[var(--color-text-secondary)] whitespace-nowrap">{{ r.roomNo||'-' }}</td>
                       <td class="px-2.5 py-1.5 text-right text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums">{{ r.houseArea!=null?Number(r.houseArea):'-' }}</td>
                       <td v-if="!maskDealPrice" class="px-2.5 py-1.5 text-right text-[var(--color-text-secondary)] whitespace-nowrap tabular-nums leading-5">{{ plateUnitPrice(r) }}</td>
@@ -346,8 +379,22 @@ import { useRoute } from 'vue-router'
 import { Images, LayoutGrid, BadgeCent, Newspaper, HandCoins, Play, Eye, EyeOff, Droplet, Image as ImageIcon } from 'lucide-vue-next'
 import { MessagePlugin } from 'tdesign-vue-next'
 import request from '@/utils/request'
+import Loupan3dViewer from '@/components/Loupan3dViewer.vue'
 
 const route = useRoute()
+
+// ===== 真实成交页：3D 楼盘成交分布 =====
+const viewerRef = ref(null)
+const viewerEmpty = ref(false)
+const selectedDealId = ref(null)
+const loupanName3d = ref('')
+function onViewerSelect(deal) {
+  selectedDealId.value = deal?.id ?? null
+}
+function openDealIn3d(r) {
+  selectedDealId.value = r.id
+  viewerRef.value?.selectDealById(r.id)
+}
 // 渲染错误捕获：出错时页面显示错误信息而非白屏，便于定位
 const renderErr = ref('')
 onErrorCaptured(e => {
@@ -995,6 +1042,9 @@ function loadCurrent() {
   plateDeals.value = []
   plateName.value = ''
   yfyjBuilding.value = ''
+  viewerEmpty.value = false
+  selectedDealId.value = null
+  loupanName3d.value = ''
   if (subType.value === 'media' || subType.value === 'huxing') fetchMedias()
   if (subType.value === 'huxing') fetchHuxings()
   else if (subType.value === 'yfyj') fetchYfyj()

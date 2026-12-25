@@ -613,6 +613,8 @@ CREATE TABLE `real_deal_info` (
   `district` varchar(50) NOT NULL DEFAULT '' COMMENT '行政区，如钱塘区',
   `plate` varchar(50) NOT NULL DEFAULT '' COMMENT '板块，如金沙湖',
   `community_name` varchar(128) NOT NULL DEFAULT '' COMMENT '小区名称',
+  `building_no` varchar(20) DEFAULT NULL COMMENT '楼栋号 如7',
+  `unit_no` varchar(20) DEFAULT NULL COMMENT '单元号',
   `room_no` varchar(64) NOT NULL DEFAULT '' COMMENT '房号',
   `house_area` decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT '房间面积，单位m2',
   `listing_price` decimal(12,2) NOT NULL DEFAULT 0.00 COMMENT '挂牌价，单位万元',
@@ -753,5 +755,21 @@ CREATE TABLE IF NOT EXISTS `loupan_3d_building` (
   KEY `idx_loupan_3d_id` (`loupan_3d_id`),
   KEY `idx_loupan_id` (`loupan_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='小区3D楼栋表';
+
+-- 小区3D道路表：大街上/小区周边道路轮廓，用于 3D 场景道路渲染
+CREATE TABLE IF NOT EXISTS `loupan_3d_road` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '道路ID',
+  `loupan_3d_id` bigint NOT NULL COMMENT '3D场景ID',
+  `loupan_id` bigint DEFAULT NULL COMMENT '楼盘ID',
+  `road_name` varchar(50) DEFAULT NULL COMMENT '道路名称，如10号大街、恒仁巷',
+  `polygon` text COMMENT '道路轮廓多边形JSON：[{x,y}]，归一化坐标0-1相对平面图',
+  `sort` int DEFAULT 0 COMMENT '排序',
+  `deleted` tinyint NOT NULL DEFAULT 0 COMMENT '是否删除：0正常 1已删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_road_loupan_3d_id` (`loupan_3d_id`),
+  KEY `idx_road_loupan_id` (`loupan_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='小区3D道路表';
 
 

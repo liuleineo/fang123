@@ -8,8 +8,10 @@ import com.fang123.dto.AiParseLoupan3dResult;
 import com.fang123.dto.Loupan3dSaveRequest;
 import com.fang123.entity.Loupan3d;
 import com.fang123.entity.Loupan3dBuilding;
+import com.fang123.entity.Loupan3dRoad;
 import com.fang123.service.AiParseService;
 import com.fang123.service.Loupan3dBuildingService;
+import com.fang123.service.Loupan3dRoadService;
 import com.fang123.service.Loupan3dService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.util.StringUtils;
@@ -26,6 +28,7 @@ public class Loupan3dController {
 
     private final Loupan3dService loupan3dService;
     private final Loupan3dBuildingService buildingService;
+    private final Loupan3dRoadService roadService;
     private final AiParseService aiParseService;
     private final ObjectMapper objectMapper;
 
@@ -91,9 +94,37 @@ public class Loupan3dController {
             }
         }
 
+        // 3. 删除旧道路，重建
+        LambdaQueryWrapper<Loupan3dRoad> rw = new LambdaQueryWrapper<>();
+        rw.eq(Loupan3dRoad::getLoupan3dId, scene.getId());
+        List<Loupan3dRoad> oldRoads = roadService.list(rw);
+        if (oldRoads != null && !oldRoads.isEmpty()) {
+            roadService.removeByIds(oldRoads.stream().map(Loupan3dRoad::getId).toList());
+        }
+
+        int savedRoads = 0;
+        if (req.getRoads() != null) {
+            for (Loupan3dSaveRequest.Road r : req.getRoads()) {
+                if (r == null) continue;
+                Loupan3dRoad e = new Loupan3dRoad();
+                e.setLoupan3dId(scene.getId());
+                e.setLoupanId(req.getLoupanId());
+                e.setRoadName(r.getRoadName());
+                e.setSort(r.getSort() == null ? 0 : r.getSort());
+                try {
+                    e.setPolygon(objectMapper.writeValueAsString(r.getPolygon()));
+                } catch (Exception ex) {
+                    e.setPolygon("[]");
+                }
+                roadService.save(e);
+                savedRoads++;
+            }
+        }
+
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("sceneId", scene.getId());
         result.put("buildings", saved);
+        result.put("roads", savedRoads);
         return Result.success("保存成功", result);
     }
 
@@ -119,6 +150,7 @@ public class Loupan3dController {
         result.put("scene", scene);
         if (scene == null) {
             result.put("buildings", List.of());
+            result.put("roads", List.of());
             return result;
         }
         List<Loupan3dBuilding> buildings = buildingService.list(new LambdaQueryWrapper<Loupan3dBuilding>()
@@ -126,16 +158,31 @@ public class Loupan3dController {
                 .orderByAsc(Loupan3dBuilding::getSort)
                 .orderByAsc(Loupan3dBuilding::getId));
         for (Loupan3dBuilding b : buildings) {
-            if (StringUtils.hasText(b.getPolygon())) {
-                try {
-                    b.setPolygonData(objectMapper.readValue(b.getPolygon(),
-                            objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class)));
-                } catch (Exception ignored) {
-                }
-            }
+            b.setPolygonData(parsePolygon(b.getPolygon()));
             b.setPolygon(null);
         }
         result.put("buildings", buildings);
+
+        List<Loupan3dRoad> roads = roadService.list(new LambdaQueryWrapper<Loupan3dRoad>()
+                .eq(Loupan3dRoad::getLoupan3dId, scene.getId())
+                .orderByAsc(Loupan3dRoad::getSort)
+                .orderByAsc(Loupan3dRoad::getId));
+        for (Loupan3dRoad r : roads) {
+            r.setPolygonData(parsePolygon(r.getPolygon()));
+            r.setPolygon(null);
+        }
+        result.put("roads", roads);
         return result;
+    }
+
+    /** 多边形JSON → List<Map> */
+    private List<Map<String, Object>> parsePolygon(String json) {
+        if (!StringUtils.hasText(json)) return null;
+        try {
+            return objectMapper.readValue(json,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }

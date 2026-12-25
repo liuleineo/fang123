@@ -15,6 +15,10 @@ public class AiParseRealDealResult {
     public static class RealDealFields {
         /** 小区名称 */
         private String communityName;
+        /** 楼栋号，如 7 */
+        private String buildingNo;
+        /** 单元号 */
+        private String unitNo;
         /** 房号 */
         private String roomNo;
         /** 房源面积，㎡ */

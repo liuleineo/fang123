@@ -23,13 +23,26 @@
           <span class="text-sm font-semibold">平面图校对</span>
           <div class="flex gap-2">
             <t-button size="small" variant="outline" @click="addBuilding"><Plus class="w-4 h-4 mr-1" />加楼栋</t-button>
-            <t-button size="small" variant="outline" theme="danger" :disabled="selectedIdx===null" @click="deleteBuilding"><Trash2 class="w-4 h-4 mr-1" />删除选中</t-button>
+            <t-button size="small" variant="outline" theme="danger" :disabled="selectedIdx===null" @click="deleteBuilding"><Trash2 class="w-4 h-4 mr-1" />删除楼栋</t-button>
+            <t-button size="small" variant="outline" @click="addRoad"><Route class="w-4 h-4 mr-1" />加道路</t-button>
+            <t-button size="small" variant="outline" theme="danger" :disabled="selectedRoadIdx===null" @click="deleteRoad"><Trash2 class="w-4 h-4 mr-1" />删除道路</t-button>
           </div>
         </div>
         <div v-if="floorPlanImage" class="relative bg-gray-50 select-none" style="min-height:320px">
           <img ref="imgRef" :src="floorPlanImage" class="block w-full" draggable="false" @load="onImgLoad" />
           <svg ref="svgRef" class="absolute inset-0 w-full h-full" :viewBox="`0 0 ${imgW} ${imgH}`" preserveAspectRatio="none"
                @mousedown.self="selectNone">
+            <!-- 道路（底层） -->
+            <polygon v-for="(r, ri) in roads" :key="'road-' + ri"
+              :points="roadPoints(r)" :fill="ri===selectedRoadIdx ? 'rgba(90,98,110,0.55)' : 'rgba(120,128,140,0.42)'"
+              :stroke="ri===selectedRoadIdx ? '#374151' : '#9ca3af'" stroke-width="1.5" stroke-dasharray="6 3"
+              class="cursor-move" @mousedown.prevent.stop="onRoadDown($event, ri)" />
+            <g v-if="selectedRoadIdx!==null">
+              <circle v-for="(p, pi) in roads[selectedRoadIdx].polygon" :key="'rv-' + pi"
+                :cx="p.x*imgW" :cy="p.y*imgH" r="4" fill="#fff" stroke="#374151" stroke-width="2"
+                class="cursor-crosshair" @mousedown.prevent.stop="onRoadVertexDown($event, pi)" />
+            </g>
+            <!-- 楼栋（上层） -->
             <polygon v-for="(b, bi) in buildings" :key="bi"
               :points="polyPoints(b)" :fill="bi===selectedIdx ? 'rgba(0,82,217,0.25)' : 'rgba(0,82,217,0.12)'"
               :stroke="bi===selectedIdx ? '#0052D9' : '#618DFF'" stroke-width="1.5"
@@ -83,6 +96,31 @@
         <div v-else class="bg-white rounded-xl border border-gray-100 p-4 text-sm text-[var(--color-text-tertiary)]">
           在平面图上点击楼栋，或从左侧列表选择一栋楼进行编辑。
         </div>
+
+        <!-- 道路列表 -->
+        <div class="bg-white rounded-xl border border-gray-100 overflow-hidden">
+          <div class="px-4 py-3 border-b border-gray-50 text-sm font-semibold">道路列表（{{ roads.length }}）</div>
+          <div class="max-h-48 overflow-y-auto divide-y divide-gray-50">
+            <div v-for="(r, ri) in roads" :key="ri"
+              :class="['px-4 py-2.5 cursor-pointer text-sm flex items-center justify-between', ri===selectedRoadIdx ? 'bg-[#F1F3F5]' : 'hover:bg-gray-50']"
+              @click="selectRoad(ri)">
+              <span class="font-semibold">{{ r.roadName || '未命名道路' }}</span>
+              <span class="text-xs text-gray-400">道路 {{ ri + 1 }}</span>
+            </div>
+            <div v-if="!roads.length" class="px-4 py-6 text-center text-sm text-[var(--color-text-tertiary)]">暂无道路，点击「加道路」在平面图上框出道路范围</div>
+          </div>
+        </div>
+
+        <div v-if="selectedRoadIdx!==null" class="bg-white rounded-xl border border-gray-100 p-4">
+          <h3 class="text-sm font-semibold mb-3">编辑道路</h3>
+          <t-form label-align="top">
+            <t-form-item label="道路名称"><t-input v-model="roads[selectedRoadIdx].roadName" placeholder="如 10号大街、恒仁巷" /></t-form-item>
+            <p class="text-xs text-[var(--color-text-tertiary)]">提示：在平面图上拖动道路多边形可调整位置，拖动顶点可调整轮廓与宽度。</p>
+          </t-form>
+        </div>
+        <div v-else class="bg-white rounded-xl border border-gray-100 p-4 text-sm text-[var(--color-text-tertiary)]">
+          在平面图上点击道路，或从上方列表选择一条道路进行编辑。
+        </div>
       </div>
     </div>
   </div>
@@ -91,7 +129,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { Sparkles, Save, Plus, Trash2, Image } from 'lucide-vue-next'
+import { Sparkles, Save, Plus, Trash2, Image, Route } from 'lucide-vue-next'
 import request from '@/utils/request'
 
 const loupanId = ref(null)
@@ -105,6 +143,8 @@ const imgW = ref(1000)
 const imgH = ref(1000)
 const buildings = ref([])
 const selectedIdx = ref(null)
+const roads = ref([])
+const selectedRoadIdx = ref(null)
 const parsing = ref(false)
 const saving = ref(false)
 
@@ -147,6 +187,8 @@ async function onFileChange(e) {
       sort: i
     }))
     selectedIdx.value = 0
+    roads.value = []
+    selectedRoadIdx.value = null
     MessagePlugin.success(`识别到 ${buildings.value.length} 栋楼，可拖动校对`)
   } catch (err) {
     MessagePlugin.error('AI识别失败：' + (err.response?.data?.msg || err.message))
@@ -157,7 +199,9 @@ async function onFileChange(e) {
 
 async function onLoupanChange(val) {
   buildings.value = []
+  roads.value = []
   selectedIdx.value = null
+  selectedRoadIdx.value = null
   floorPlanImage.value = ''
   if (!val) return
   try {
@@ -177,6 +221,12 @@ async function onLoupanChange(val) {
       floorHeight: Number(b.floorHeight || 3),
       sort: b.sort || 0
     }))
+    roads.value = (res.roads || []).map(r => ({
+      id: r.id,
+      roadName: r.roadName || '',
+      polygon: (r.polygonData || []).map(p => ({ x: p.x ?? 0, y: p.y ?? 0 })),
+      sort: r.sort || 0
+    }))
     selectedIdx.value = buildings.value.length ? 0 : null
   } catch (err) {
     MessagePlugin.error(err.message || '加载失败')
@@ -195,8 +245,12 @@ function onImgLoad() {
 function polyPoints(b) {
   return (b.polygon || []).map(p => `${p.x * imgW.value},${p.y * imgH.value}`).join(' ')
 }
+function roadPoints(r) {
+  return (r.polygon || []).map(p => `${p.x * imgW.value},${p.y * imgH.value}`).join(' ')
+}
 
 function addBuilding() {
+  selectedRoadIdx.value = null
   const b = { id: null, buildingNo: '', buildingName: '', polygon: [{ x: 0.4, y: 0.4 }, { x: 0.5, y: 0.4 }, { x: 0.5, y: 0.5 }, { x: 0.4, y: 0.5 }], floorCount: 18, unitCount: 1, housesPerFloor: 4, floorHeight: 3, sort: buildings.value.length }
   buildings.value.push(b)
   selectedIdx.value = buildings.value.length - 1
@@ -208,7 +262,31 @@ function deleteBuilding() {
   selectedIdx.value = buildings.value.length ? 0 : null
 }
 
-function selectNone() { selectedIdx.value = null }
+function addRoad() {
+  selectedIdx.value = null
+  // 默认在平面图下方加一条横向道路条带，可拖动/拉顶点调整
+  const r = {
+    id: null,
+    roadName: '',
+    polygon: [{ x: 0.25, y: 0.78 }, { x: 0.75, y: 0.78 }, { x: 0.75, y: 0.84 }, { x: 0.25, y: 0.84 }],
+    sort: roads.value.length
+  }
+  roads.value.push(r)
+  selectedRoadIdx.value = roads.value.length - 1
+}
+
+function deleteRoad() {
+  if (selectedRoadIdx.value === null) return
+  roads.value.splice(selectedRoadIdx.value, 1)
+  selectedRoadIdx.value = roads.value.length ? 0 : null
+}
+
+function selectRoad(ri) {
+  selectedIdx.value = null
+  selectedRoadIdx.value = ri
+}
+
+function selectNone() { selectedIdx.value = null; selectedRoadIdx.value = null }
 
 function toViewBox(e) {
   const rect = svgRef.value.getBoundingClientRect()
@@ -219,6 +297,7 @@ function toViewBox(e) {
 
 // 拖动整栋楼
 function onPolyDown(e, bi) {
+  selectedRoadIdx.value = null
   selectedIdx.value = bi
   const b = buildings.value[bi]
   const start = toViewBox(e)
@@ -255,6 +334,43 @@ function onVertexDown(e, pi) {
 
 function clamp01(v) { return Math.max(0, Math.min(1, v)) }
 
+// 拖动整条道路
+function onRoadDown(e, ri) {
+  selectedIdx.value = null
+  selectedRoadIdx.value = ri
+  const r = roads.value[ri]
+  const start = toViewBox(e)
+  const orig = r.polygon.map(p => ({ ...p }))
+  function move(ev) {
+    const cur = toViewBox(ev)
+    const dx = (cur.x - start.x) / imgW.value
+    const dy = (cur.y - start.y) / imgH.value
+    r.polygon.forEach((p, i) => { p.x = clamp01(orig[i].x + dx); p.y = clamp01(orig[i].y + dy) })
+  }
+  function up() {
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
+// 拖动道路顶点
+function onRoadVertexDown(e, pi) {
+  const r = roads.value[selectedRoadIdx.value]
+  function move(ev) {
+    const cur = toViewBox(ev)
+    r.polygon[pi].x = clamp01(cur.x / imgW.value)
+    r.polygon[pi].y = clamp01(cur.y / imgH.value)
+  }
+  function up() {
+    window.removeEventListener('mousemove', move)
+    window.removeEventListener('mouseup', up)
+  }
+  window.addEventListener('mousemove', move)
+  window.addEventListener('mouseup', up)
+}
+
 async function save() {
   if (!loupanId.value) { MessagePlugin.warning('请选择楼盘'); return }
   if (!floorPlanImage.value) { MessagePlugin.warning('请先上传平面图'); return }
@@ -277,10 +393,16 @@ async function save() {
         housesPerFloor: b.housesPerFloor,
         floorHeight: b.floorHeight,
         sort: b.sort
+      })),
+      roads: roads.value.map(r => ({
+        id: r.id,
+        roadName: r.roadName,
+        polygon: r.polygon.map(p => ({ x: p.x, y: p.y })),
+        sort: r.sort
       }))
     }
     const r = await request.post('/admin/loupan3d/save', payload)
-    MessagePlugin.success(`保存成功，共 ${r?.buildings ?? 0} 栋楼`)
+    MessagePlugin.success(`保存成功，共 ${r?.buildings ?? 0} 栋楼、${r?.roads ?? 0} 条道路`)
   } catch (err) {
     MessagePlugin.error(err.message || '保存失败')
   } finally {

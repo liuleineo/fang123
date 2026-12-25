@@ -44,6 +44,8 @@ public class RealDealInfoController {
         if (StringUtils.hasText(keyword)) {
             w.and(wr -> wr.like(RealDealInfo::getCommunityName, keyword)
                     .or().like(RealDealInfo::getRoomNo, keyword)
+                    .or().like(RealDealInfo::getBuildingNo, keyword)
+                    .or().like(RealDealInfo::getUnitNo, keyword)
                     .or().like(RealDealInfo::getDistrict, keyword)
                     .or().like(RealDealInfo::getPlate, keyword));
         }
@@ -122,6 +124,7 @@ public class RealDealInfoController {
 
             // 定位表头列（容忍不同表头命名，取首个命中列）
             int dealDateCol = -1, districtCol = -1, plateCol = -1, communityCol = -1,
+                    buildingCol = -1, unitCol = -1,
                     roomCol = -1, areaCol = -1, listingCol = -1, priceCol = -1, yfyjCol = -1,
                     loupanCol = -1, remarkCol = -1;
             if (holder.header != null) {
@@ -133,6 +136,8 @@ public class RealDealInfoController {
                     else if (districtCol < 0 && h.contains("行政区")) districtCol = col;
                     else if (plateCol < 0 && h.contains("板块")) plateCol = col;
                     else if (communityCol < 0 && h.contains("小区")) communityCol = col;
+                    else if (buildingCol < 0 && (h.contains("楼栋") || h.contains("幢") || h.contains("栋号"))) buildingCol = col;
+                    else if (unitCol < 0 && h.contains("单元")) unitCol = col;
                     else if (roomCol < 0 && (h.contains("房号") || h.contains("门牌") || h.contains("室号"))) roomCol = col;
                     else if (areaCol < 0 && h.contains("面积")) areaCol = col;
                     else if (listingCol < 0 && (h.contains("挂牌") || h.contains("报价"))) listingCol = col;
@@ -143,7 +148,7 @@ public class RealDealInfoController {
                 }
             }
             if (communityCol < 0 || dealDateCol < 0) {
-                return Result.badRequest("未找到“小区名称 / 成交日期”列，模板表头示例：成交日期|行政区|板块|小区名称|房号|面积|挂牌价|成交价|一手买入价|楼盘ID|备注");
+                return Result.badRequest("未找到“小区名称 / 成交日期”列，模板表头示例：成交日期|行政区|板块|小区名称|楼栋号|单元号|房号|面积|挂牌价|成交价|一手买入价|楼盘ID|备注");
             }
 
             int successCount = 0, failedCount = 0;
@@ -186,6 +191,8 @@ public class RealDealInfoController {
                 RealDealInfo d = new RealDealInfo();
                 d.setDealDate(dealDate);
                 d.setCommunityName(community);
+                d.setBuildingNo(opt(row, buildingCol));
+                d.setUnitNo(opt(row, unitCol));
                 d.setRoomNo(opt(row, roomCol));
                 d.setDistrict(opt(row, districtCol));
                 d.setPlate(opt(row, plateCol));

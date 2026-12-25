@@ -14,6 +14,8 @@ public class Loupan3dBuilding implements Serializable {
     private static final long serialVersionUID = 1L;
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 3D场景ID（数字导致驼峰映射错位，需显式指定列名 loupan_3d_id） */
+    @TableField("loupan_3d_id")
     private Long loupan3dId;
     private Long loupanId;
     /** 楼栋号（关联一房一价 building_no） */

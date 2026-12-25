@@ -11,7 +11,7 @@
 
     <div class="bg-white rounded-xl border border-gray-100 overflow-hidden">
       <div class="flex gap-3 items-center p-4 border-b border-gray-50 flex-wrap">
-        <t-input v-model="keyword" placeholder="搜索小区/房号/行政区/板块" clearable class="w-[260px]" @enter="search" @clear="search">
+        <t-input v-model="keyword" placeholder="搜索小区/楼栋/单元/房号/行政区/板块" clearable class="w-[280px]" @enter="search" @clear="search">
           <template #prefix-icon><Search class="w-4 h-4" /></template>
         </t-input>
         <t-select v-model="filterLoupanId" placeholder="按楼盘筛选" clearable filterable class="w-[200px]" :options="loupanOpts" @change="search" />
@@ -20,6 +20,8 @@
       </div>
       <t-table :data="data" :columns="cols" :loading="loading" :pagination="pg" row-key="id" hover stripe size="small" @page-change="onPg">
         <template #dealDate="{ row }"><span>{{ fmtDate(row.dealDate) }}</span></template>
+        <template #buildingNo="{ row }"><span>{{ row.buildingNo || '-' }}</span></template>
+        <template #unitNo="{ row }"><span>{{ row.unitNo || '-' }}</span></template>
         <template #dealPrice="{ row }"><span class="text-[var(--color-danger)] font-medium">{{ row.dealPrice }}万</span></template>
         <template #dealUnitPrice="{ row }"><span>{{ (row.dealPrice!=null && row.houseArea) ? (Number(row.dealPrice)*10000/Number(row.houseArea)).toFixed(0)+'元/㎡' : '-' }}</span></template>
         <template #houseArea="{ row }"><span>{{ row.houseArea }}㎡</span></template>
@@ -53,7 +55,11 @@
           
         </div>
         <t-form-item label="小区名称"><t-input v-model="form.communityName" /></t-form-item>
-        <t-form-item label="房号"><t-input v-model="form.roomNo" /></t-form-item>
+        <div class="grid grid-cols-3 gap-3">
+          <t-form-item label="楼栋号"><t-input v-model="form.buildingNo" placeholder="如：7" /></t-form-item>
+          <t-form-item label="单元号"><t-input v-model="form.unitNo" placeholder="如：1" /></t-form-item>
+          <t-form-item label="房号"><t-input v-model="form.roomNo" /></t-form-item>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <t-form-item label="房间面积（㎡）"><t-input-number v-model="form.houseArea" :min="0" :decimal-places="2" /></t-form-item>
           <t-form-item label="挂牌价（万元）"><t-input-number v-model="form.listingPrice" :min="0" :decimal-places="2" /></t-form-item>
@@ -116,6 +122,16 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
+                <label class="text-xs text-[var(--color-text-tertiary)] block mb-1">楼栋号</label>
+                <t-input v-model="aiFields.buildingNo" placeholder="如：7" />
+              </div>
+              <div>
+                <label class="text-xs text-[var(--color-text-tertiary)] block mb-1">单元号</label>
+                <t-input v-model="aiFields.unitNo" placeholder="如：1" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
                 <label class="text-xs text-[var(--color-text-tertiary)] block mb-1">房源面积（㎡）</label>
                 <t-input-number v-model="aiFields.houseArea" :min="0" :decimal-places="2" class="w-full" />
               </div>
@@ -150,8 +166,8 @@
     <!-- Excel 批量导入真实成交 -->
     <t-dialog v-model:visible="excelVisible" header="Excel 批量导入真实成交" width="560px" :footer="false" :close-on-overlay-click="false">
       <div class="space-y-3">
-        <t-alert theme="info" message="上传 Excel 文件（.xlsx/.xls），第一行为表头。必填列：『小区名称』『成交日期』；其余选填：行政区、板块、房号、面积、挂牌价、成交价、一手买入价、楼盘ID、备注。成交日期支持 2026-08-06 等格式。" />
-        <div class="text-xs text-[var(--color-text-tertiary)]">模板表头示例：成交日期 | 行政区 | 板块 | 小区名称 | 房号 | 面积 | 挂牌价 | 成交价 | 一手买入价 | 楼盘ID | 备注</div>
+        <t-alert theme="info" message="上传 Excel 文件（.xlsx/.xls），第一行为表头。必填列：『小区名称』『成交日期』；其余选填：行政区、板块、楼栋号、单元号、房号、面积、挂牌价、成交价、一手买入价、楼盘ID、备注。成交日期支持 2026-08-06 等格式。" />
+        <div class="text-xs text-[var(--color-text-tertiary)]">模板表头示例：成交日期 | 行政区 | 板块 | 小区名称 | 楼栋号 | 单元号 | 房号 | 面积 | 挂牌价 | 成交价 | 一手买入价 | 楼盘ID | 备注</div>
         <label class="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 rounded-lg py-8 cursor-pointer hover:border-[var(--color-primary)] transition-colors">
           <input type="file" accept=".xlsx,.xls" class="hidden" @change="onExcelFileChange" />
           <FileSpreadsheet class="w-10 h-10 text-gray-300 mb-2" />
@@ -230,6 +246,8 @@ function confirmAiFill() {
   // 填入表单
   Object.assign(form, {
     communityName: f.communityName || '',
+    buildingNo: f.buildingNo || '',
+    unitNo: f.unitNo || '',
     roomNo: f.roomNo || '',
     houseArea: f.houseArea ?? null,
     listingPrice: f.listingPrice ?? null,
@@ -292,7 +310,7 @@ async function startExcelImport() {
 }
 
 const initForm = () => ({
-  dealDate:'', district:'', plate:'', communityName:'', roomNo:'',
+  dealDate:'', district:'', plate:'', communityName:'', buildingNo:'', unitNo:'', roomNo:'',
   houseArea:null, listingPrice:null, dealPrice:null, remark:'', yfyj:null, loupanId:null
 })
 const form = reactive(initForm())
@@ -308,7 +326,9 @@ const cols = [
   {colKey:'district',title:'行政区',width:90},
   {colKey:'plate',title:'板块',width:90},
   {colKey:'communityName',title:'小区名称',width:140,ellipsis:true},
-  {colKey:'roomNo',title:'房号',width:80,ellipsis:true},
+  {colKey:'buildingNo',title:'楼栋',width:70},
+  {colKey:'unitNo',title:'单元',width:70},
+  {colKey:'roomNo',title:'房号',width:90,ellipsis:true},
   {colKey:'houseArea',title:'面积',width:90},
   {colKey:'listingPrice',title:'挂牌价',width:100},
   {colKey:'dealUnitPrice',title:'成交单价',width:110},

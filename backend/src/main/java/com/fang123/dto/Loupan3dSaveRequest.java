@@ -16,6 +16,18 @@ public class Loupan3dSaveRequest {
     private Integer floorPlanHeight;
     private BigDecimal scale;
     private List<Building> buildings;
+    /** 道路列表（整体覆盖） */
+    private List<Road> roads;
+
+    @Data
+    public static class Road {
+        private Long id;
+        /** 道路名称，如 10号大街、恒仁巷 */
+        private String roadName;
+        /** 道路轮廓多边形顶点，归一化坐标 0-1 */
+        private List<Point> polygon;
+        private Integer sort;
+    }
 
     @Data
     public static class Building {

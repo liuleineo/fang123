@@ -19,6 +19,10 @@ public class RealDealInfo implements Serializable {
     private String district;
     private String plate;
     private String communityName;
+    /** 楼栋号，如 7 */
+    private String buildingNo;
+    /** 单元号 */
+    private String unitNo;
     private String roomNo;
     private BigDecimal houseArea;
     /** 挂牌价，单位万元 */
