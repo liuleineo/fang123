@@ -14,6 +14,21 @@
 
     <input ref="fileInput" type="file" accept="image/*" class="hidden" @change="onFileChange" />
 
+    <!-- AI 识别处理进度弹窗 -->
+    <t-dialog v-model:visible="parsing" header="AI 识别平面图" width="440px" :footer="false"
+      :close-on-overlay-click="false" :close-btn="false">
+      <div class="py-2">
+        <div class="flex items-center gap-2 mb-4">
+          <Sparkles class="w-5 h-5 text-[#ED7B2F]" />
+          <span class="text-sm font-medium">{{ parseStage }}</span>
+        </div>
+        <t-progress :percentage="parseProgress" :color="parseProgress >= 100 ? '#00A870' : '#0052D9'" />
+        <p class="mt-3 text-xs text-[var(--color-text-tertiary)]">
+          已等待 {{ parseElapsed }} 秒，AI 正在分析平面图中的楼栋轮廓，请勿关闭页面…
+        </p>
+      </div>
+    </t-dialog>
+
     <t-alert v-if="!loupanId" theme="info" class="mb-4" message="请先在右上角选择要配置 3D 场景的楼盘。" />
 
     <div v-else class="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
@@ -53,9 +68,6 @@
                 class="cursor-crosshair" @mousedown.prevent.stop="onVertexDown($event, pi)" />
             </g>
           </svg>
-          <div v-if="parsing" class="absolute inset-0 bg-white/60 flex items-center justify-center">
-            <t-loading text="AI 识别中…" />
-          </div>
         </div>
         <div v-else class="p-16 text-center text-[var(--color-text-tertiary)]">
           <Image class="w-12 h-12 mx-auto text-gray-300 mb-3" />
@@ -127,7 +139,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { Sparkles, Save, Plus, Trash2, Image, Route } from 'lucide-vue-next'
 import request from '@/utils/request'
@@ -146,7 +158,36 @@ const selectedIdx = ref(null)
 const roads = ref([])
 const selectedRoadIdx = ref(null)
 const parsing = ref(false)
+const parseProgress = ref(0)
+const parseStage = ref('')
+const parseElapsed = ref(0)
+let parseTimer = null
 const saving = ref(false)
+
+// AI 识别为一次长耗时请求，用进度弹窗展示估算进度与已等待时间
+function stopParseProgress() {
+  if (parseTimer) { clearInterval(parseTimer); parseTimer = null }
+}
+
+function startParseProgress() {
+  stopParseProgress()
+  parseProgress.value = 0
+  parseStage.value = '正在上传平面图…'
+  parseElapsed.value = 0
+  const startAt = Date.now()
+  parseTimer = setInterval(() => {
+    const elapsed = (Date.now() - startAt) / 1000
+    parseElapsed.value = Math.floor(elapsed)
+    if (elapsed < 1.5) parseStage.value = '正在上传平面图…'
+    else if (parseProgress.value < 82) parseStage.value = 'AI 正在识别楼栋轮廓与层数…'
+    else parseStage.value = '仍在深度识别，请耐心等待…'
+    // 进度平滑逼近 96%，请求成功后再置 100%
+    const delta = Math.max(0.08, (96 - parseProgress.value) * 0.012)
+    parseProgress.value = Math.min(96, +(parseProgress.value + delta).toFixed(1))
+  }, 200)
+}
+
+onUnmounted(stopParseProgress)
 
 async function fetchLoupanOpts() {
   try {
@@ -165,6 +206,7 @@ async function onFileChange(e) {
   e.target.value = ''
   if (!file) return
   parsing.value = true
+  startParseProgress()
   try {
     const fd = new FormData()
     fd.append('file', file)
@@ -172,6 +214,10 @@ async function onFileChange(e) {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 120000
     })
+    stopParseProgress()
+    parseProgress.value = 100
+    parseStage.value = '识别完成'
+    await new Promise(r => setTimeout(r, 300))
     if (!res?.buildings?.length) { MessagePlugin.warning('AI 未识别到楼栋，请更换更清晰的平面图'); return }
     floorPlanImage.value = res.floorPlanImage
     if (res.imageWidth) { imgW.value = res.imageWidth; imgH.value = res.imageHeight || res.imageWidth }
@@ -191,8 +237,10 @@ async function onFileChange(e) {
     selectedRoadIdx.value = null
     MessagePlugin.success(`识别到 ${buildings.value.length} 栋楼，可拖动校对`)
   } catch (err) {
+    stopParseProgress()
     MessagePlugin.error('AI识别失败：' + (err.response?.data?.msg || err.message))
   } finally {
+    stopParseProgress()
     parsing.value = false
   }
 }
